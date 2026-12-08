@@ -106,7 +106,7 @@ CALGARY_RENT_DATA: Dict[str, Dict[int, Tuple[float, float, float]]] = {
     "Bridgeland": {
         0: (1105, 1275, 1530),
         1: (1445, 1745, 1870),  # Zumper May 2026: avg $2,051 (+$166 vs Apr)
-        2: (1720, 2110, 2500),
+        2: (1900, 2100, 2300),  # Dec 2026: set to 1,900 to 2,300 per Bryan (liv.rent, Zumper, CMHC check)
         3: (2575, 2870, 3160),
     },
     "Inglewood": {
