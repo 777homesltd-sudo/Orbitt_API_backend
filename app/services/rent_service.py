@@ -16,6 +16,7 @@ Format: community_key -> {bedrooms: (low, avg, high)}
 """
 
 import json
+import re
 import math
 import os
 from typing import Dict, Optional, Tuple
@@ -915,11 +916,12 @@ CITY_RENT_MAP = {
 
 # Calgary-wide fallback by bedroom (used when community not found in Calgary table)
 CALGARY_DEFAULT_BY_BEDROOM: Dict[int, Tuple[float, float, float]] = {
-    0: (1100, 1399, 1700),   # Zumper May 2026: studio avg $1,399
-    1: (1320, 1604, 1900),   # Zumper May 2026: 1-bed avg $1,604
-    2: (1650, 1950, 2300),   # Zumper May 2026: 2-bed avg $1,950
-    3: (2000, 2299, 2600),   # Zumper May 2026: 3-bed avg $2,299
-    4: (2600, 3200, 3900),   # Zumper May 2026: 4-bed avg $3,200
+    # Nov 2026: RentFaster Calgary city averages (studio 1,344 / 1 bed 1,451 / 2 bed 1,824 / 3 bed 2,218 / 4+ bed 2,789)
+    0: (1020, 1344, 1630),
+    1: (1190, 1451, 1720),
+    2: (1550, 1824, 2150),
+    3: (1730, 2218, 2510),
+    4: (2150, 2789, 3400),
 }
 
 # YoY rent change estimates by area type (April 2026 data)
@@ -1049,6 +1051,16 @@ class RentInsightService:
         city_data = CITY_RENT_MAP.get(city_key, CALGARY_RENT_DATA)
         community_data = city_data.get(community_normalized, {})
         proximity_used: Optional[str] = None
+
+        # DDF often returns combined names such as "Bridgeland/Riverside".
+        # If the full name is not in the table, try each part on its own.
+        if not community_data:
+            for part in re.split(r"\s*/\s*|\s+-\s+", community.strip()):
+                part_norm = part.strip().title()
+                if part_norm and city_data.get(part_norm):
+                    community_normalized = part_norm
+                    community_data = city_data[part_norm]
+                    break
 
         # Try _default key for non-Calgary cities if community not found
         if not community_data and "_default" in city_data:
