@@ -164,16 +164,15 @@ class DDFService:
         Fetch active listings in a Calgary community for comp analysis.
         """
         headers = await self._headers()
-        filter_query = (
-            f"City eq '{city}' and CommunityName eq '{community}' "
-            f"and StandardStatus eq 'Active'"
-        )
+        # DDF now rejects StandardStatus inside $filter (HTTP 400), so fetch a
+        # wider page and keep only Active listings here in code.
+        filter_query = f"City eq '{city}' and CommunityName eq '{community}'"
         params = {
             "$filter": filter_query,
-            "$top": limit,
+            "$top": max(limit * 4, 200),
             "$select": (
                 "ListingKey,ListingId,ListPrice,BedroomsTotal,BathroomsTotalInteger,"
-                "LivingArea,PropertyType,CommunityName,UnparsedAddress"
+                "LivingArea,PropertyType,CommunityName,UnparsedAddress,StandardStatus"
             ),
             "$orderby": "ListPrice asc",
         }
@@ -186,7 +185,9 @@ class DDFService:
                     headers=headers,
                 )
                 response.raise_for_status()
-                return response.json().get("value", [])
+                rows = response.json().get("value", [])
+                active = [r for r in rows if r.get("StandardStatus") == "Active"]
+                return active[:limit]
             except Exception as e:
                 logger.error(f"DDF community search error for {community}: {e}")
                 return []
