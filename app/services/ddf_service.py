@@ -192,6 +192,33 @@ class DDFService:
                 logger.error(f"DDF community search error for {community}: {e}")
                 return []
 
+    @staticmethod
+    def _monthly_association_fee(raw: Dict[str, Any]) -> Optional[float]:
+        """
+        Condo or association fee as a monthly amount, or None if the listing has none.
+        DDF gives AssociationFee plus AssociationFeeFrequency (Monthly, Annually, and so on).
+        Anything we cannot read cleanly is ignored, so the analysis never breaks.
+        """
+        try:
+            fee = float(raw.get("AssociationFee") or 0)
+        except (TypeError, ValueError):
+            return None
+        if fee <= 0:
+            return None
+        freq = str(raw.get("AssociationFeeFrequency") or "Monthly").strip().lower()
+        if freq.startswith("annual") or freq.startswith("year"):
+            fee = fee / 12
+        elif freq.startswith("quarter"):
+            fee = fee / 3
+        elif freq.startswith("semi"):
+            fee = fee / 6
+        elif freq.startswith("week"):
+            fee = fee * 52 / 12
+        # Anything above $3,000 a month is almost certainly a data entry error.
+        if fee > 3000:
+            return None
+        return round(fee, 2)
+
     def parse_property_details(self, raw: Dict[str, Any]) -> PropertyDetails:
         """
         Map raw DDF JSON fields → our PropertyDetails model.
@@ -228,6 +255,7 @@ class DDFService:
             listing_url=listing_url,
             latitude=float(raw["Latitude"]) if raw.get("Latitude") else None,
             longitude=float(raw["Longitude"]) if raw.get("Longitude") else None,
+            condo_fee_monthly=self._monthly_association_fee(raw),
         )
 
 

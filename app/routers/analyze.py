@@ -218,9 +218,11 @@ async def analyze_listing(
             if request.nightly_rate_override
             else (avg_rate if avg_rate else 200.0)
         )
-        # Fall back to config default (1 - DEFAULT_VACANCY_RATE_STR = 0.70)
+        # Fall back to config default (1 - DEFAULT_VACANCY_RATE_STR = 0.35, close to the
+        # Calgary wide average). The report is told when defaults were used.
         from app.core.config import settings
         occupancy_rate = avg_occ if avg_occ else (1.0 - settings.DEFAULT_VACANCY_RATE_STR)
+        used_defaults = (not avg_occ) or (not request.nightly_rate_override and not avg_rate)
 
         str_analysis = calculator.calculate_str(
             property=property_details,
@@ -230,6 +232,7 @@ async def analyze_listing(
             nearby_airbnbs=nearby_comps,
             management_fee_pct=request.str_management_fee_pct,
             cleaning_pct=request.str_cleaning_pct,
+            used_default_assumptions=used_defaults,
         )
 
     # ──────────────────────────────────────

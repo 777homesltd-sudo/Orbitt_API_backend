@@ -7,6 +7,7 @@ Canadian-specific: 25yr amortization, Calgary property tax rates
 import math
 from typing import Optional
 from app.core.config import settings
+from app.services.seasonality import monthly_revenue as _monthly_revenue, SEASONALITY_NOTE
 from app.models.schemas import (
     MortgageBreakdown,
     LTRAnalysis,
@@ -33,9 +34,11 @@ class InvestmentCalculator:
         down_payment_pct: Optional[float] = None,
         amortization_years: Optional[int] = None,
     ) -> MortgageBreakdown:
-        rate = interest_rate or self.cfg.DEFAULT_INTEREST_RATE
-        dp_pct = down_payment_pct or self.cfg.DEFAULT_DOWN_PAYMENT_PCT
-        amort = amortization_years or self.cfg.DEFAULT_AMORTIZATION_YEARS
+        # A zero is a real answer (0% down is not allowed, but 0% interest is a valid test), so
+        # only None means "not given".
+        rate = interest_rate if interest_rate is not None else self.cfg.DEFAULT_INTEREST_RATE
+        dp_pct = down_payment_pct if down_payment_pct is not None else self.cfg.DEFAULT_DOWN_PAYMENT_PCT
+        amort = amortization_years if amortization_years else self.cfg.DEFAULT_AMORTIZATION_YEARS
 
         down_payment = purchase_price * dp_pct
         loan_amount = purchase_price - down_payment
@@ -73,7 +76,10 @@ class InvestmentCalculator:
     # Source: municipal budget documents. Update annually.
     # Format: city_key -> (mill_rate, assessment_ratio)
     CITY_TAX_PARAMS: dict = {
-        "calgary":    (0.0099, 0.90),
+        # Calgary: effective rate of about 0.665% of assessed value. The City's 2026 figures for a
+        # typical $706,000 home are $2,747 municipal plus $1,948 provincial = $4,695. Alberta
+        # assesses at market value, so there is no assessment ratio (1.00).
+        "calgary":    (0.00665, 1.00),
         "edmonton":   (0.0098, 0.90),
         "airdrie":    (0.0062, 0.90),
         "chestermere":(0.0070, 0.90),
@@ -119,7 +125,7 @@ class InvestmentCalculator:
         monthly_rent: float,
         vacancy_rate: Optional[float] = None,
     ) -> LTRAnalysis:
-        vacancy = vacancy_rate or self.cfg.DEFAULT_VACANCY_RATE_LTR
+        vacancy = vacancy_rate if vacancy_rate is not None else self.cfg.DEFAULT_VACANCY_RATE_LTR
         price = property.list_price
 
         # Revenue
@@ -133,8 +139,9 @@ class InvestmentCalculator:
         maintenance = price * 0.01            # 1% rule for maintenance reserve
         mgmt_fee = egi * self.cfg.DEFAULT_MANAGEMENT_FEE_LTR
         utilities = 0                         # Tenant pays in most Calgary LTR
+        condo_fees = (property.condo_fee_monthly or 0) * 12
 
-        total_expenses = property_tax + insurance + maintenance + mgmt_fee + utilities
+        total_expenses = property_tax + insurance + maintenance + mgmt_fee + utilities + condo_fees
         noi = egi - total_expenses
 
         # Returns
@@ -154,6 +161,7 @@ class InvestmentCalculator:
             maintenance_annual=round(maintenance, 2),
             management_fee_annual=round(mgmt_fee, 2),
             utilities_annual=round(utilities, 2),
+            condo_fees_annual=round(condo_fees, 2),
             total_annual_expenses=round(total_expenses, 2),
             noi=round(noi, 2),
             cap_rate=round(cap_rate, 4),
@@ -178,9 +186,10 @@ class InvestmentCalculator:
         nearby_airbnbs: Optional[list] = None,
         management_fee_pct: Optional[float] = None,
         cleaning_pct: Optional[float] = None,
+        used_default_assumptions: bool = False,
     ) -> STRAnalysis:
         price = property.list_price
-        occupancy = occupancy_rate if occupancy_rate is not None else 0.70
+        occupancy = occupancy_rate if occupancy_rate is not None else 0.35
 
         # Allow per-request overrides; fall back to config defaults
         mgmt_pct = (
@@ -208,10 +217,11 @@ class InvestmentCalculator:
         maintenance = price * 0.015                  # Higher wear and tear
         mgmt_fee = egi * mgmt_pct                    # 25% cohost commission by default
         supplies = 1200                              # Toiletries, linens replacement annual
+        condo_fees = (property.condo_fee_monthly or 0) * 12
 
         total_expenses = (
             airbnb_fee + cleaning + property_tax + insurance
-            + maintenance + mgmt_fee + supplies
+            + maintenance + mgmt_fee + supplies + condo_fees
         )
         noi = egi - total_expenses
 
@@ -233,6 +243,8 @@ class InvestmentCalculator:
             avg_neighbourhood_occ = round(sum(occs) / len(occs), 4) if occs else None
             is_turnkey = any(a.get("is_active_airbnb") for a in nearby_airbnbs)
 
+        monthly = _monthly_revenue(annual_gross, occupancy, property.city)
+
         return STRAnalysis(
             estimated_nightly_rate=nightly_rate,
             estimated_occupancy_rate=occupancy,
@@ -246,6 +258,7 @@ class InvestmentCalculator:
             maintenance_annual=round(maintenance, 2),
             management_fee_annual=round(mgmt_fee, 2),
             supplies_annual=round(supplies, 2),
+            condo_fees_annual=round(condo_fees, 2),
             total_annual_expenses=round(total_expenses, 2),
             noi=round(noi, 2),
             cap_rate=round(cap_rate, 4),
@@ -258,6 +271,9 @@ class InvestmentCalculator:
             avg_neighbourhood_nightly_rate=avg_neighbourhood_nightly,
             avg_neighbourhood_occupancy=avg_neighbourhood_occ,
             is_turnkey_active=is_turnkey,
+            monthly_revenue=monthly,
+            seasonality_note=SEASONALITY_NOTE if monthly else None,
+            used_default_assumptions=used_default_assumptions,
         )
 
     # ──────────────────────────────────────
@@ -298,8 +314,13 @@ class InvestmentCalculator:
 
         # Key insight
         if best_coc < 0:
+            best_monthly = (
+                str_analysis.monthly_cash_flow
+                if best_strategy == "STR" and str_analysis
+                else (ltr.monthly_cash_flow if ltr else 0)
+            )
             key_insight = (
-                f"Negative cash flow of C${abs(ltr.monthly_cash_flow if ltr else 0):,.0f}/mo. "
+                f"Negative cash flow of C${abs(best_monthly):,.0f}/mo as {best_strategy}. "
                 f"Consider {'STR strategy' if best_strategy == 'LTR' else 'price negotiation'} "
                 f"or larger down payment to improve returns."
             )
@@ -311,7 +332,7 @@ class InvestmentCalculator:
         else:
             key_insight = (
                 f"Strong {best_coc * 100:.1f}% cash-on-cash return as {best_strategy}. "
-                f"Cap rate of {best_cap * 100:.1f}% beats Calgary average."
+                f"Cap rate of {best_cap * 100:.1f}%."
             )
 
         return InvestmentSummary(

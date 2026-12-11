@@ -82,6 +82,7 @@ class PropertyDetails(BaseModel):
     listing_url: Optional[str] = None
     latitude: Optional[float] = None
     longitude: Optional[float] = None
+    condo_fee_monthly: Optional[float] = None   # monthly condo or association fee from the listing, if any
 
 
 class MortgageBreakdown(BaseModel):
@@ -107,6 +108,7 @@ class LTRAnalysis(BaseModel):
     maintenance_annual: float
     management_fee_annual: float
     utilities_annual: float
+    condo_fees_annual: float = 0.0
     total_annual_expenses: float
 
     # Returns
@@ -135,6 +137,7 @@ class STRAnalysis(BaseModel):
     maintenance_annual: float
     management_fee_annual: float
     supplies_annual: float
+    condo_fees_annual: float = 0.0
     total_annual_expenses: float
 
     # Returns
@@ -151,6 +154,12 @@ class STRAnalysis(BaseModel):
     avg_neighbourhood_nightly_rate: Optional[float] = None
     avg_neighbourhood_occupancy: Optional[float] = None
     is_turnkey_active: bool = False   # True if listing also found on Airbnb
+
+    # 12 values, Jan to Dec, adding up to annual_gross_revenue.
+    # None when we have no seasonality pattern for the city.
+    monthly_revenue: Optional[List[float]] = None
+    seasonality_note: Optional[str] = None   # always shown with the monthly chart
+    used_default_assumptions: bool = False   # True when no comparable listings were found
 
 
 class InvestmentSummary(BaseModel):
