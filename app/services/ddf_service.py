@@ -219,6 +219,32 @@ class DDFService:
             return None
         return round(fee, 2)
 
+    @staticmethod
+    def _property_class(raw: Dict[str, Any]) -> str:
+        """
+        House, Condo, Townhouse, Semi-Detached and so on, from the listing's StructureType.
+        DDF's PropertyType is almost always just "Residential", so rent and cost adjustments
+        by type never applied before. Same rules as the Browse page.
+        """
+        structure = raw.get("StructureType") or []
+        if isinstance(structure, str):
+            structure = [structure]
+        structure = [str(x).lower() for x in structure]
+        if any(x == "house" for x in structure):
+            return "House"
+        if any("apartment" in x for x in structure):
+            return "Condo"
+        if any("row" in x or "townhouse" in x for x in structure):
+            return "Townhouse"
+        if any("duplex" in x for x in structure):
+            return "Semi-Detached"
+        if any("mobile" in x for x in structure):
+            return "Mobile Home"
+        sub_type = str(raw.get("PropertySubType") or "")
+        if "single family" in sub_type.lower():
+            return "House"
+        return raw.get("PropertyType") or "Residential"
+
     def parse_property_details(self, raw: Dict[str, Any]) -> PropertyDetails:
         """
         Map raw DDF JSON fields → our PropertyDetails model.
@@ -248,7 +274,7 @@ class DDFService:
             bedrooms=int(raw.get("BedroomsTotal", 0)),
             bathrooms=float(raw.get("BathroomsTotalInteger", 0)),
             square_footage=float(raw["LivingArea"]) if raw.get("LivingArea") else None,
-            property_type=raw.get("PropertyType", "Residential"),
+            property_type=self._property_class(raw),
             year_built=int(raw["YearBuilt"]) if raw.get("YearBuilt") else None,
             lot_size=float(raw["LotSizeArea"]) if raw.get("LotSizeArea") else None,
             parking=int(raw["ParkingTotal"]) if raw.get("ParkingTotal") else None,

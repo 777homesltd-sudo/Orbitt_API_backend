@@ -51,13 +51,13 @@ class Settings(BaseSettings):
     ]
 
     # --- Calgary-specific defaults ---
-    DEFAULT_PROPERTY_TAX_RATE: float = 0.0099       # 0.99% Calgary mill rate
+    DEFAULT_PROPERTY_TAX_RATE: float = 0.0075       # rough middle rate, used only when the city is not in the table
     DEFAULT_INTEREST_RATE: float = 0.0599            # ~6% Canadian mortgage
     DEFAULT_AMORTIZATION_YEARS: int = 25             # Canadian standard (not 30)
     DEFAULT_DOWN_PAYMENT_PCT: float = 0.20
     DEFAULT_VACANCY_RATE_LTR: float = 0.04           # 4% Calgary LTR vacancy
     DEFAULT_VACANCY_RATE_STR: float = 0.65           # legacy: default STR occupancy is 35% when no comps exist
-    DEFAULT_MANAGEMENT_FEE_LTR: float = 0.10         # 10% PM fee for LTR
+    DEFAULT_MANAGEMENT_FEE_LTR: float = 0.11         # 11% PM fee for LTR (page switch offers 10, 11, 12)
     DEFAULT_AIRBNB_HOST_FEE: float = 0.03            # 3% Airbnb host fee
     DEFAULT_STR_CLEANING_PER_STAY: float = 125.0     # CAD (legacy, keep for compat)
     DEFAULT_STR_STAYS_PER_MONTH: float = 8.0         # legacy, keep for compat

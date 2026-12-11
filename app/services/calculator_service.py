@@ -72,28 +72,33 @@ class InvestmentCalculator:
     # PROPERTY TAX ESTIMATE
     # ──────────────────────────────────────
 
-    # Mill rates (residential, 2025) and assessment ratios by city
-    # Source: municipal budget documents. Update annually.
-    # Format: city_key -> (mill_rate, assessment_ratio)
+    # Effective residential property tax as a share of assessed value, municipal plus
+    # education and other levies on the tax bill, 2026 unless noted.
+    # Format: city_key -> (total_rate, assessment_ratio). Assessments in all these places are
+    # at market value, so the ratio is 1.00 (the old 0.90 did not exist anywhere).
+    # Confidence: A = official city or province figures, B = derived from official
+    # figures, C = third party site or older year. Refresh each spring.
     CITY_TAX_PARAMS: dict = {
-        # Calgary: effective rate of about 0.665% of assessed value. The City's 2026 figures for a
-        # typical $706,000 home are $2,747 municipal plus $1,948 provincial = $4,695. Alberta
-        # assesses at market value, so there is no assessment ratio (1.00).
-        "calgary":    (0.00665, 1.00),
-        "edmonton":   (0.0098, 0.90),
-        "airdrie":    (0.0062, 0.90),
-        "chestermere":(0.0070, 0.90),
-        "okotoks":    (0.0075, 0.90),
-        "red deer":   (0.0110, 0.90),
-        "lethbridge": (0.0115, 0.90),
-        "canmore":    (0.0045, 0.90),
-        "kelowna":    (0.0042, 0.85),
-        "vancouver":  (0.0026, 1.00),
-        "victoria":   (0.0038, 1.00),
-        "toronto":    (0.0067, 1.00),
-        "ottawa":     (0.0101, 1.00),
-        "montreal":   (0.0111, 1.00),
-        "halifax":    (0.0122, 0.90),
+        # Alberta
+        "calgary":     (0.00665, 1.00),   # A  City of Calgary 2026: 0.0038906 city + 0.0027593 province
+        "edmonton":    (0.01030, 1.00),   # B  Bylaw 21442 municipal 0.0077419, education about 25% of bill
+        "airdrie":     (0.00646, 1.00),   # C  third party 2026 total 0.6456%
+        "chestermere": (0.00620, 1.00),   # B  municipal 3.573 per 1000, education 42% of bill
+        "okotoks":     (0.00675, 1.00),   # B  2026 average bill $3,044 municipal + $1,878 education on $729,500
+        "red deer":    (0.00973, 1.00),   # A  Red Deer 2026 residential total 0.0097289
+        "lethbridge":  (0.01050, 1.00),   # B  municipal 7.9541 + education 2.5019 per 1000 (plus small Green Acres levy)
+        "canmore":     (0.00450, 1.00),   # C  NOT verified, old figure kept (no 2026 source found)
+        # British Columbia
+        "kelowna":     (0.00440, 1.00),   # B  2025 total about 4.2 to 4.5 per 1000
+        "vancouver":   (0.00340, 1.00),   # C  third party 2026 all in about 0.336%
+        "victoria":    (0.00566, 1.00),   # B  2026 all in residential 5.6559 per 1000
+        # Ontario
+        "toronto":     (0.00767, 1.00),   # A  City of Toronto 2026 total residential 0.767311%
+        "ottawa":      (0.01227, 1.00),   # B  2025 urban total $1,226 per $100,000 (2026 not yet found)
+        # Quebec
+        "montreal":    (0.00520, 1.00),   # C  municipal only (Ville-Marie), school tax and borough extras not included
+        # Nova Scotia
+        "halifax":     (0.01127, 1.00),   # C  third party, 2026/27 urban residential
     }
 
     def estimate_property_tax(
@@ -103,16 +108,26 @@ class InvestmentCalculator:
         city: str = "Calgary",
     ) -> float:
         """
-        City-aware property tax estimate using residential mill rates.
-        Falls back to Calgary rate if city not in lookup table.
+        City-aware property tax estimate: purchase price times the effective rate.
+        Falls back to a rough middle rate if the city is not in the table.
         """
         city_key = city.lower().strip()
         mill_rate, assessment_ratio = self.CITY_TAX_PARAMS.get(
             city_key,
-            (self.cfg.DEFAULT_PROPERTY_TAX_RATE, 0.90),  # Calgary fallback
+            (self.cfg.DEFAULT_PROPERTY_TAX_RATE, 1.00),  # unknown city: rough middle rate
         )
         assessed_value = purchase_price * assessment_ratio
         return round(assessed_value * mill_rate, 2)
+
+    @staticmethod
+    def _maintenance_factor(property_type: str) -> float:
+        """
+        Maintenance reserve is a share of price. For a condo the building envelope, roof and
+        common areas are paid from the condo fee (now counted separately), so the owner's own
+        reserve is about half of what a house needs. This is a rule of thumb, not market data.
+        """
+        t = (property_type or "").lower()
+        return 0.5 if ("condo" in t or "apartment" in t) else 1.0
 
     # ──────────────────────────────────────
     # LTR ANALYSIS
@@ -136,7 +151,7 @@ class InvestmentCalculator:
         # Expenses
         property_tax = self.estimate_property_tax(price, property.community, property.city)
         insurance = price * 0.003             # ~0.3% for LTR landlord insurance
-        maintenance = price * 0.01            # 1% rule for maintenance reserve
+        maintenance = price * 0.01 * self._maintenance_factor(property.property_type)  # 1% rule, half for condos
         mgmt_fee = egi * self.cfg.DEFAULT_MANAGEMENT_FEE_LTR
         utilities = 0                         # Tenant pays in most Calgary LTR
         condo_fees = (property.condo_fee_monthly or 0) * 12
@@ -214,7 +229,7 @@ class InvestmentCalculator:
         cleaning = egi * clean_pct                   # 10% of revenue by default
         property_tax = self.estimate_property_tax(price, property.community, property.city)
         insurance = price * 0.005                    # STR insurance ~0.5% (higher than LTR)
-        maintenance = price * 0.015                  # Higher wear and tear
+        maintenance = price * 0.015 * self._maintenance_factor(property.property_type)  # higher wear and tear, half for condos
         mgmt_fee = egi * mgmt_pct                    # 25% cohost commission by default
         supplies = 1200                              # Toiletries, linens replacement annual
         condo_fees = (property.condo_fee_monthly or 0) * 12
